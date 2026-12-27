@@ -47,12 +47,18 @@ struct WeekWidget: View {
 
 @main
 struct HaftaWidget: Widget {
+    static var families: [WidgetFamily] {
+        // Sayfanın tamamını kaplayan boy iOS 27 ile geldi, derlemek için Xcode 27 gerekir.
+        if #available(iOS 27.0, *) { return [.systemExtraLargePortrait, .systemLarge, .systemSmall] }
+        return [.systemLarge, .systemSmall]
+    }
+
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "HaftaWidget", provider: WeekProvider()) { entry in
             WeekWidget(entry: entry)
         }
         .configurationDisplayName("Week Planner OB")
-        .description("Büyük boy bütün haftayı, küçük boy bugünü gösterir.")
-        .supportedFamilies([.systemLarge, .systemSmall])
+        .description("En büyük boy sayfanın tamamını kaplar. Küçük boy bugünü gösterir.")
+        .supportedFamilies(Self.families)
     }
 }
