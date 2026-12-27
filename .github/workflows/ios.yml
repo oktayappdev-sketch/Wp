@@ -1,0 +1,143 @@
+name: iPhone
+on:
+  workflow_dispatch:
+    inputs:
+      is:
+        description: kontrol = simülatörde ekran resimleri, yukle = TestFlight, dene-yukle = dokunma testi geçerse TestFlight
+        type: choice
+        default: yukle
+        options: [yukle, kontrol, dene-yukle]
+      runner:
+        description: Bulut Mac türü (biri doluysa diğerini seç)
+        type: choice
+        default: macos-26-intel
+        options: [macos-26-intel, xcode-27, macos-26, macos-15, macos-15-intel]
+permissions:
+  contents: read
+jobs:
+  # Yüklemeden önce: ekranları simülatörde çizer, resimleri "goruntu" adıyla bırakır.
+  kontrol:
+    if: inputs.is == 'kontrol'
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Liste mantığını test et
+        run: swiftc Shared/Model.swift Tests/main.swift -o /tmp/test && /tmp/test
+      - name: En yeni Xcode'u seç
+        run: |
+          X=$(ls -d /Applications/Xcode_2[67]*.app 2>/dev/null | grep -viE "beta|candidate" | sort -V | tail -1)
+          [ -n "$X" ] || { echo "Xcode bulunamadı"; exit 1; }
+          sudo xcode-select -s "$X"
+          xcodebuild -version
+      - name: Xcode projesini oluştur
+        run: |
+          # brew, Intel Mac'te kaynaktan derliyor (çok yavaş); hazır sürümü indir
+          curl -sfL --retry 5 --retry-all-errors --connect-timeout 15 -o "$RUNNER_TEMP/xg.zip" https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+          echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  $RUNNER_TEMP/xg.zip" | shasum -a 256 -c
+          unzip -q "$RUNNER_TEMP/xg.zip" -d "$RUNNER_TEMP"
+          "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
+      - name: Ekran resimlerini al
+        run: |
+          mkdir -p /tmp/goruntu
+          ID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print([x['udid'] for k in sorted(d) if 'iOS' in k for x in d[k] if x['name'].startswith('iPhone')][-1])")
+          TEST_RUNNER_GORUNTU=/tmp/goruntu xcodebuild test -project Hafta.xcodeproj -scheme Hafta \
+            -destination "id=$ID" CODE_SIGNING_ALLOWED=NO -collect-test-diagnostics never | tee /tmp/test.log | grep --line-buffered -E "SURUKLEME|error:|warning: |Test (Case|Suite)|TEST|failed" || true
+          ls -la /tmp/goruntu
+          tail -5 /tmp/test.log
+          grep -q "TEST SUCCEEDED" /tmp/test.log
+          test -f /tmp/goruntu/uygulama.png -a -f /tmp/goruntu/widget-tam.png
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: goruntu
+          path: /tmp/goruntu
+  # Elle başlatılınca: imzala ve TestFlight'a yükle.
+  # Gerekli depo sırları: ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8, TEAM_ID
+  testflight:
+    if: inputs.is != 'kontrol'
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - name: Liste mantığını test et
+        if: inputs.is == 'yukle'
+        run: swiftc Shared/Model.swift Tests/main.swift -o /tmp/test && /tmp/test
+      - name: En yeni Xcode'u seç
+        run: |
+          X=$(ls -d /Applications/Xcode_2[67]*.app 2>/dev/null | grep -viE "beta|candidate" | sort -V | tail -1)
+          [ -n "$X" ] || { echo "Xcode bulunamadı"; exit 1; }
+          sudo xcode-select -s "$X"
+          xcodebuild -version
+      - name: Xcode projesini oluştur
+        run: |
+          # brew, Intel Mac'te kaynaktan derliyor (çok yavaş); hazır sürümü indir
+          curl -sfL --retry 5 --retry-all-errors --connect-timeout 15 -o "$RUNNER_TEMP/xg.zip" https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+          echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  $RUNNER_TEMP/xg.zip" | shasum -a 256 -c
+          unzip -q "$RUNNER_TEMP/xg.zip" -d "$RUNNER_TEMP"
+          "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
+      - name: Simülatörü aç, testi derle
+        if: inputs.is == 'dene-yukle'
+        run: |
+          # İlk açılış 10 dakikayı bulabiliyor; o sırada derlemeler sürer.
+          ID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print([x['udid'] for k in sorted(d) if 'iOS' in k for x in d[k] if x['name'].startswith('iPhone')][-1])")
+          echo "SIM=$ID" >> "$GITHUB_ENV"
+          xcrun simctl boot "$ID"
+          xcodebuild build-for-testing -project Hafta.xcodeproj -scheme Dokunma -derivedDataPath build/test \
+            -destination "id=$ID" CODE_SIGNING_ALLOWED=NO > /tmp/derle.log || { grep "error:" /tmp/derle.log; exit 1; }
+      - name: API anahtarını yerleştir
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/keys"
+          printf '%s\n' "$ASC_KEY_P8" > "$RUNNER_TEMP/keys/AuthKey_$ASC_KEY_ID.p8"
+      - name: Arşivle
+        env:
+          TEAM_ID: ${{ secrets.TEAM_ID }}
+        run: |
+          xcodebuild -project Hafta.xcodeproj -scheme Hafta -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath build/Hafta.xcarchive \
+            DEVELOPMENT_TEAM="$TEAM_ID" CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            CODE_SIGNING_ALLOWED=NO archive
+          # İmzasız arşivde App Group izni bulunmaz ve widget listeyi okuyamaz.
+          # İzinleri geçici imzayla ekliyoruz; asıl imza dışa aktarırken atılır.
+          APP=build/Hafta.xcarchive/Products/Applications/Hafta.app
+          codesign -f -s - --entitlements Widget/HaftaWidget.entitlements "$APP/PlugIns/HaftaWidget.appex"
+          codesign -f -s - --entitlements App/Hafta.entitlements "$APP"
+      - name: Dokunma testi
+        if: inputs.is == 'dene-yukle'
+        run: |
+          mkdir -p /tmp/goruntu
+          xcrun simctl bootstatus "$SIM" -b | tail -2
+          TEST_RUNNER_GORUNTU=/tmp/goruntu xcodebuild test-without-building -project Hafta.xcodeproj -scheme Dokunma \
+            -derivedDataPath build/test -destination "id=$SIM" -parallel-testing-enabled NO -collect-test-diagnostics never | tee /tmp/test.log \
+            | grep --line-buffered -E "SURUKLEME|error:|Test Case|TEST|failed" || true
+          grep -q "TEST EXECUTE SUCCEEDED" /tmp/test.log
+      - name: Yükle
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          TEAM_ID: ${{ secrets.TEAM_ID }}
+        run: |
+          cat > build/ExportOptions.plist <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>teamID</key><string>$TEAM_ID</string>
+            <key>signingStyle</key><string>automatic</string>
+          </dict></plist>
+          PLIST
+          xcodebuild -exportArchive -archivePath build/Hafta.xcarchive \
+            -exportOptionsPlist build/ExportOptions.plist -exportPath build/export \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/keys/AuthKey_$ASC_KEY_ID.p8" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+      - uses: actions/upload-artifact@v4
+        if: always() && inputs.is == 'dene-yukle'
+        with:
+          name: goruntu
+          path: /tmp/goruntu

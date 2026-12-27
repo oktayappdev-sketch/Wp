@@ -1,0 +1,105 @@
+name: Hafta
+options:
+  bundleIdPrefix: com.oktayappdevv
+  deploymentTarget:
+    iOS: "26.0"
+settings:
+  base:
+    TARGETED_DEVICE_FAMILY: "1"
+    SWIFT_VERSION: "5.0"
+    CODE_SIGN_STYLE: Automatic
+    MARKETING_VERSION: "1.2"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  Hafta:
+    type: application
+    platform: iOS
+    scheme:
+      testTargets: [Goruntu, Dokunma]
+    sources: [App, Shared]
+    dependencies:
+      - target: HaftaWidget
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: Week Planner OB
+        CFBundleDevelopmentRegion: tr
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        ITSAppUsesNonExemptEncryption: false
+        LSRequiresIPhoneOS: true
+        UILaunchScreen: {}
+        UIUserInterfaceStyle: Dark
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        CFBundleURLTypes:
+          - CFBundleURLName: com.oktayappdevv.hafta
+            CFBundleURLSchemes: [hafta]
+    entitlements:
+      path: App/Hafta.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.oktayappdevv.hafta]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.oktayappdevv.hafta
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+  HaftaWidget:
+    type: app-extension
+    platform: iOS
+    sources: [Widget, Shared]
+    info:
+      path: Widget/Info.plist
+      properties:
+        CFBundleDisplayName: Week Planner OB
+        CFBundleDevelopmentRegion: tr
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: Widget/HaftaWidget.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.oktayappdevv.hafta]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.oktayappdevv.hafta.widget
+        TARGETED_DEVICE_FAMILY: "1"
+  # Yalnızca kontrol için: ekranları simülatörde çizip resim olarak kaydeder.
+  Goruntu:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - Goruntu
+      - Shared
+      - App/Store.swift
+      - App/WeekView.swift
+      - App/HoldDrag.swift
+      - App/SettingsView.swift
+      - Widget/WeekWidgetView.swift
+      - Widget/ToggleTask.swift
+    dependencies:
+      - target: Hafta
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.oktayappdevv.hafta.goruntu
+  # Yalnızca kontrol için: uygulamayı simülatörde parmakla kullanır gibi dener.
+  Dokunma:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [Dokunma]
+    dependencies:
+      - target: Hafta
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.oktayappdevv.hafta.dokunma
+schemes:
+  Dokunma:
+    build:
+      targets:
+        Hafta: all
+        Dokunma: [test]
+    test:
+      targets: [Dokunma]
